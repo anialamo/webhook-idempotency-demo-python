@@ -4,6 +4,13 @@ from datetime import datetime, timedelta, timezone
 
 
 class FakeStripe:
+    """
+    Simula Stripe en memoria.
+    Crea suscripciones, cambia estados, cancela con idempotency_key
+    y cuenta cuántas cancelaciones efectivas ocurrieron.
+    No usa red ni credenciales reales.
+    """
+
     def __init__(self) -> None:
         self.reset()
 

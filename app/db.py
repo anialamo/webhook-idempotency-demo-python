@@ -10,6 +10,7 @@ SessionLocal = None
 
 
 class Base(DeclarativeBase):
+    """Clase base de SQLAlchemy. De ella heredan todas las tablas de models.py."""
     pass
 
 

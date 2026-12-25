@@ -4,6 +4,7 @@ from app.stripe_sim import stripe
 
 
 def _old_usd(client):
+    """Crea la alta inicial: usuario + suscripción USD active."""
     response = client.post("/subscriptions", json={"currency": "USD"})
     assert response.status_code == 200
     body = response.json()
@@ -11,6 +12,7 @@ def _old_usd(client):
 
 
 def _webhook(event_id: str, payment_intent_id: str) -> dict:
+    """Arma un evento payment_intent.succeeded como lo enviaría Stripe."""
     return {
         "id": event_id,
         "type": "payment_intent.succeeded",
@@ -19,6 +21,11 @@ def _webhook(event_id: str, payment_intent_id: str) -> dict:
 
 
 def test_upgrade_normal_card(client):
+    """
+    Flujo A: upgrade con tarjeta normal.
+    Primero crea la alta USD, luego pide el upgrade.
+    La nueva BRL queda active, la antigua canceled, y se cancela una sola vez.
+    """
     old_id, user_id = _old_usd(client)
     response = client.post(
         "/upgrades", json={"card": "normal", "old_subscription_id": old_id}
@@ -40,6 +47,11 @@ def test_upgrade_normal_card(client):
 
 
 def test_upgrade_3ds_card(client):
+    """
+    Flujo B: upgrade con tarjeta 3DS.
+    Al pedir el upgrade, la nueva queda incomplete y la antigua sigue active.
+    Cuando llega payment_intent.succeeded, la nueva pasa a active y se cancela la antigua.
+    """
     old_id, user_id = _old_usd(client)
     started = client.post(
         "/upgrades", json={"card": "3ds", "old_subscription_id": old_id}
@@ -71,6 +83,11 @@ def test_upgrade_3ds_card(client):
 
 
 def test_duplicate_payment_intent_succeeded_events(client):
+    """
+    Stripe puede enviar el mismo webhook más de una vez.
+    Si llega el mismo event.id, se ignora.
+    Si llega otro event.id del mismo pago, no se cancela otra vez.
+    """
     old_id, _user_id = _old_usd(client)
     started = client.post(
         "/upgrades", json={"card": "3ds", "old_subscription_id": old_id}
@@ -91,6 +108,11 @@ def test_duplicate_payment_intent_succeeded_events(client):
 
 
 def test_cancel_retries(client):
+    """
+    Después de un upgrade con tarjeta normal, se reintenta la cancelación.
+    Los reintentos no vuelven a cancelar: responden already_cancelled
+    y usan la misma idempotency_key.
+    """
     old_id, _user_id = _old_usd(client)
     client.post("/upgrades", json={"card": "normal", "old_subscription_id": old_id})
 
@@ -110,6 +132,11 @@ def test_cancel_retries(client):
 
 
 def test_both_flows_same_old_subscription(client):
+    """
+    El Flujo A y el Flujo B pueden intentar cancelar la misma suscripción antigua.
+    El primero cancela; el segundo ve que ya estaba hecha.
+    Ambos usan la misma clave y la cancelación efectiva ocurre una sola vez.
+    """
     old_id, _user_id = _old_usd(client)
     started = client.post(
         "/upgrades", json={"card": "3ds", "old_subscription_id": old_id}
@@ -135,6 +162,10 @@ def test_both_flows_same_old_subscription(client):
 
 
 def test_concurrent_cancel_requests(client):
+    """
+    Dos peticiones piden la cancelación al mismo tiempo.
+    Solo una debe cancelar de verdad; la otra queda como already_cancelled.
+    """
     old_id, _user_id = _old_usd(client)
     started = client.post(
         "/upgrades", json={"card": "3ds", "old_subscription_id": old_id}
@@ -158,6 +189,10 @@ def test_concurrent_cancel_requests(client):
 
 
 def test_new_subscription_not_active(client):
+    """
+    Si la nueva suscripción todavía no está active (3DS pendiente),
+    no se cancela la antigua.
+    """
     old_id, user_id = _old_usd(client)
     client.post("/upgrades", json={"card": "3ds", "old_subscription_id": old_id})
 
@@ -175,6 +210,10 @@ def test_new_subscription_not_active(client):
 
 
 def test_both_flows_use_same_idempotency_key(client):
+    """
+    El Flujo A y el Flujo B deben generar la misma clave
+    para la misma suscripción antigua: upgrade_cancel_old_v1_{old_sub_id}.
+    """
     old_a, _ = _old_usd(client)
     client.post("/upgrades", json={"card": "normal", "old_subscription_id": old_a})
 
@@ -225,6 +264,11 @@ def test_both_flows_use_same_idempotency_key(client):
 
 
 def test_effective_cancel_happens_once(client):
+    """
+    Aunque se mezclen reintentos y webhooks duplicados,
+    Stripe cancela de verdad una sola vez y en los logs
+    solo hay un resultado cancelled.
+    """
     old_id, _user_id = _old_usd(client)
     started = client.post(
         "/upgrades", json={"card": "3ds", "old_subscription_id": old_id}

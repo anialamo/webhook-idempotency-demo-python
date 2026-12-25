@@ -11,7 +11,11 @@ def utcnow() -> datetime:
 
 
 class User(Base):
-    """Usuario del sistema. La demo lo crea si aún no existe."""
+    """
+    Usuario del sistema.
+    Cada suscripción pertenece a un user_id.
+    La demo crea el usuario si todavía no existe.
+    """
 
     __tablename__ = "users"
 
@@ -21,7 +25,8 @@ class User(Base):
 
 class Subscription(Base):
     """
-    Tabla principal.
+    Tabla principal de la demo.
+    Guarda cada suscripción del usuario: la alta inicial en USD y la nueva en BRL.
     Cada alta o upgrade crea un registro nuevo para el mismo user_id.
     El id interno es autoincremental; stripe_subscription_id es el id de Stripe.
     """
@@ -45,7 +50,11 @@ class Subscription(Base):
 
 
 class ProcessedEvent(Base):
-    """Deduplicación de webhooks: cada event.id se procesa una vez."""
+    """
+    Deduplicación de webhooks.
+    Guarda cada event.id de Stripe para no procesar el mismo evento dos veces.
+    Esto es distinto de la idempotencia de la cancelación.
+    """
 
     __tablename__ = "processed_events"
 
@@ -57,8 +66,8 @@ class ProcessedEvent(Base):
 class Cancellation(Base):
     """
     Candado de idempotencia de negocio.
-    No sustituye a Subscription: solo garantiza que la antigua
-    se cancele una sola vez.
+    No sustituye a Subscription: solo garantiza que la suscripción
+    antigua se cancele una sola vez, aunque lleguen reintentos.
     """
 
     __tablename__ = "cancellations"
@@ -69,7 +78,11 @@ class Cancellation(Base):
 
 
 class CancellationLog(Base):
-    """Cada intento de cancelación, para inspección y tests."""
+    """
+    Historial de intentos de cancelación.
+    Cada fila dice quién lo pidió (flow_a, flow_b, retry) y el resultado:
+    cancelled, already_cancelled o blocked_not_active.
+    """
 
     __tablename__ = "cancellation_logs"
 
